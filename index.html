@@ -1,0 +1,938 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Prototype 4 · The Unchosen Life</title>
+<style>
+  :root { --paper: #f6f2ea; --ink: #2a2724; --faint: #cfc7b8; --soft: #7a7266; }
+  * { box-sizing: border-box; }
+  body { margin: 0; height: 100vh; display: flex; flex-direction: column; font-family: Georgia, "Times New Roman", serif; color: var(--ink); background: var(--paper); overflow: hidden; }
+
+  .bar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 7px 14px; font: 12px/1.4 Georgia, serif; border-bottom: 1px solid var(--faint); background: var(--paper); z-index: 5; }
+  .bar .name { letter-spacing: .25em; text-transform: uppercase; font-size: 11px; margin-right: auto; }
+  .bar input, .bar select { font: 12px Georgia, serif; background: transparent; border: 0; border-bottom: 1px solid var(--faint); padding: 2px 4px; color: var(--ink); }
+  #connStatus { color: var(--soft); font-style: italic; }
+  button { font: 12px Georgia, serif; letter-spacing: .06em; padding: 6px 11px; cursor: pointer; border: 1px solid var(--ink); background: var(--paper); color: var(--ink); border-radius: 14px; }
+  button:hover { background: var(--ink); color: var(--paper); }
+  button:disabled { opacity: .4; cursor: wait; }
+
+  #stage { flex: 1; position: relative; cursor: grab; overflow: hidden; }
+  #stage.dragging { cursor: grabbing; }
+  svg#svg { width: 100%; height: 100%; display: block; }
+
+  /* ---- 浮在节点旁边的卡片 ---- */
+  .card { position: absolute; width: 340px; max-height: 76vh; overflow-y: auto; background: rgba(250, 247, 241, .94); backdrop-filter: blur(6px);
+          border: 1px solid var(--faint); border-radius: 18px; padding: 16px 18px 14px; font-size: 13.5px; line-height: 1.5; box-shadow: 0 8px 30px rgba(60, 50, 40, .12);
+          cursor: default; display: none; z-index: 4; }
+  .card .x { position: absolute; right: 10px; top: 8px; border: 0; background: none; font-size: 16px; padding: 2px 6px; }
+  .card .x:hover { color: var(--paper); }
+  .eyebrow { font-size: 10px; letter-spacing: .28em; text-transform: uppercase; color: var(--soft); margin-bottom: 4px; }
+  .card h3 { font-weight: normal; font-size: 18px; line-height: 1.3; margin: 0 0 8px; padding-right: 16px; }
+  .card p { margin: 0 0 10px; }
+  .gl { font-size: 12.5px; color: var(--soft); margin-bottom: 8px; }
+  .gl div { margin: 1px 0; }
+  .become { border-top: 1px solid var(--faint); margin-top: 10px; padding-top: 10px; font-size: 12.5px; font-style: italic; color: var(--soft); }
+  .letter { margin-top: 12px; padding: 12px 14px; background: rgba(255, 253, 248, .9); border: 1px solid var(--faint); border-radius: 4px 14px 14px 14px;
+            font-size: 13.5px; line-height: 1.65; white-space: pre-wrap; box-shadow: 0 2px 10px rgba(60, 50, 40, .06); }
+  .letter .from { display: block; text-align: right; margin-top: 8px; font-style: italic; color: var(--soft); font-size: 12px; }
+  .actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+  .card textarea { width: 100%; font: 13px Georgia, serif; border: 1px solid var(--faint); border-radius: 10px; padding: 7px; height: 70px; resize: vertical; background: transparent; color: var(--ink); margin-top: 8px; display: none; }
+  .err { color: #9b3a28; font-size: 12px; white-space: pre-wrap; margin-top: 8px; }
+  .hint { font-size: 12px; color: var(--soft); font-style: italic; }
+
+  /* ---- 说明 & 图例 ---- */
+  .intro { position: absolute; left: 22px; top: 18px; width: 330px; font-size: 13px; line-height: 1.6; color: var(--ink); background: rgba(246, 242, 234, .85); padding: 12px 14px; border-radius: 14px; z-index: 3; }
+  .intro b { font-weight: normal; letter-spacing: .25em; font-size: 10px; text-transform: uppercase; color: var(--soft); display: block; margin-bottom: 4px; }
+  .legend { position: absolute; left: 22px; bottom: 18px; font-size: 11px; color: var(--soft); background: rgba(246, 242, 234, .85); padding: 10px 12px; border-radius: 14px; z-index: 3; max-width: 380px; }
+  .legend .row { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 6px; color: var(--ink); }
+  .legend .dot { display: inline-block; width: 11px; height: 11px; border-radius: 50%; margin-right: 4px; vertical-align: -1px; opacity: .75; }
+  .zoom { position: absolute; right: 16px; bottom: 16px; display: flex; gap: 4px; z-index: 3; }
+  .nav { position: absolute; right: 0; top: 50%; transform: translateY(-50%); z-index: 3; padding: 10px 26px 10px 18px; background: rgba(246, 242, 234, .82); border-radius: 14px 0 0 14px; backdrop-filter: blur(4px); display: flex; flex-direction: column; align-items: flex-end; gap: 2px;
+         font-size: 10px; letter-spacing: .22em; text-transform: uppercase; }
+  .nav a { color: var(--soft); cursor: pointer; padding: 4px 0 4px 14px; position: relative; opacity: .65; transition: opacity .3s, color .3s; text-decoration: none; }
+  .nav a::after { content: ''; position: absolute; right: -10px; top: 50%; width: 5px; height: 5px; border-radius: 50%; background: var(--soft); transform: translateY(-50%); }
+  .nav a:hover, .nav a.on { color: var(--ink); opacity: 1; }
+  .nav a.on::after { background: var(--ink); width: 7px; height: 7px; }
+  .nav .rail { position: absolute; right: 18px; top: 8px; bottom: 8px; border-right: 1px solid var(--faint); }
+  .distLabel { font-size: 8.5px; letter-spacing: .2em; fill: var(--soft); }
+
+  /* ---- 添加新的"如果" ---- */
+  .add { position: absolute; left: 50%; top: 16px; transform: translateX(-50%); display: flex; gap: 6px; align-items: center; z-index: 3;
+         background: rgba(250, 247, 241, .94); border: 1px solid var(--faint); border-radius: 22px; padding: 6px 6px 6px 14px; box-shadow: 0 6px 20px rgba(60, 50, 40, .08); }
+  .add input { width: 330px; font: 14px Georgia, serif; border: 0; background: transparent; color: var(--ink); outline: none; }
+  .add select { font: 12px Georgia, serif; border: 0; border-left: 1px solid var(--faint); background: transparent; color: var(--soft); padding: 4px 6px; }
+  .addMsg { position: absolute; left: 50%; top: 64px; transform: translateX(-50%); font-size: 12px; color: var(--soft); font-style: italic; z-index: 3; white-space: nowrap; }
+
+  /* ---- "现在的我" ---- */
+  .veil { position: absolute; inset: 0; background: rgba(246, 242, 234, .6); backdrop-filter: blur(3px); z-index: 6; display: none; align-items: center; justify-content: center; }
+  .me { width: 470px; background: var(--paper); border: 1px solid var(--faint); border-radius: 20px; padding: 22px 26px; box-shadow: 0 10px 40px rgba(60, 50, 40, .15); }
+  .me h2 { font-weight: normal; font-size: 22px; margin: 0 0 6px; }
+  .me p { font-size: 13px; color: var(--soft); margin: 0 0 14px; line-height: 1.5; }
+  .me .row { display: grid; grid-template-columns: 1fr 140px 22px; gap: 10px; align-items: center; margin: 9px 0; font-size: 13px; }
+  .me .row small { display: block; color: var(--soft); font-size: 11.5px; }
+  .me input[type=range] { width: 100%; accent-color: var(--ink); }
+  .me .val { text-align: right; color: var(--soft); }
+
+  /* ---- 图形 ---- */
+  .spine { fill: none; stroke: var(--ink); stroke-width: 1.5; stroke-linecap: round; }
+  .stageLabel { font-size: 9px; letter-spacing: .32em; fill: var(--soft); }
+  .link { fill: none; stroke-linecap: round; }
+  .node { cursor: pointer; }
+  .node text { font-size: 9.5px; fill: var(--ink); opacity: .72; letter-spacing: .02em; pointer-events: none; }
+  .node.sel text { opacity: 1; font-size: 11px; }
+  .appear { animation: appear 1.6s ease-out both; transform-box: fill-box; transform-origin: center; }
+  @keyframes appear { from { opacity: 0; transform: scale(.2); } to { opacity: 1; transform: scale(1); } }
+  .spin { animation: spin 14s linear infinite; transform-box: fill-box; transform-origin: center; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+</style>
+</head>
+<body>
+
+<div class="bar">
+  <span class="name">The Unchosen Life</span>
+  <select id="preset">
+    <option value="http://127.0.0.1:9931/v1">Llama App · 9931</option>
+    <option value="http://127.0.0.1:11434/v1">Ollama · 11434</option>
+  </select>
+  <input id="base" value="http://127.0.0.1:9931/v1" type="hidden">
+  <button id="connect">Connect</button>
+  <select id="model" style="max-width:150px" title="model"><option>Qwen/Qwen2.5-1.5B-Instruct-GGUF:Q4_K_M</option></select>
+  temp <input id="temp" type="number" value="0.95" step="0.1" min="0" max="2" style="width:44px">
+  <span id="connStatus"></span>
+  <button id="fixBtn" style="display:none"></button>
+  <button id="saveBtn">Save archive</button>
+  <button id="loadBtn">Open archive</button>
+  <button id="resetBtn">Restart</button>
+  <input type="file" id="loadFile" accept=".json" style="display:none">
+</div>
+
+<div id="stage">
+  <svg id="svg"></svg>
+  <div class="intro" id="intro">
+    <b>How to read this</b>
+    The line in the middle: the life I actually lived, from birth until now.<br>
+    The circles beside it: every “what if” I keep coming back to.<br>
+    Click <i>What happens next?</i> and a local AI keeps imagining the life that never happened.<br>
+    The imagined parts keep floating, because they were never real.<br>
+    Any version of me out there can write me a letter.
+    <div style="margin-top:6px"><button id="introClose">Begin</button></div>
+  </div>
+  <div class="legend" id="legend"></div>
+  <div class="addMsg" id="addMsg"></div>
+  <div class="add">
+    <input id="addText" placeholder="What if… (中文或英文都可以)">
+    <select id="addStage"></select>
+    <button id="addBtn">Add</button>
+  </div>
+  <div class="nav" id="nav"></div>
+  <div class="zoom"><button id="overview">Overview</button></div>
+  <div class="card" id="card"></div>
+</div>
+
+<script>
+// =====================================================================
+//  我的人生（从出生到现在）——想调整顺序或内容就改这里，然后点 Restart
+//  也可以直接在页面底部的输入框里添加新的"如果"
+// =====================================================================
+// title = 图上显示的"如果"；other = 交给 AI 的直白描述（小模型容易被双重否定搞混）
+const MY_LIFE = [
+  { stage: "Childhood", alts: [{ title: "If I had practiced piano properly as a child.", other: "I practiced piano properly as a child, every day." }] },
+  { stage: "Childhood", alts: [{ title: "If I hadn't kept dancing as a child.", other: "I stopped dancing as a child and never went back to dance class." }] },
+  { stage: "Childhood", alts: [{ title: "If I had jumped more as a child and grown a little taller.", other: "As a child I jumped and exercised more, and I grew a little taller." }] },
+  { stage: "Childhood", alts: [{ title: "If I had taken my rabbit to the hospital right away when he broke his leg.", other: "When my rabbit broke his leg, I took him to the animal hospital right away." }] },
+  { stage: "Childhood", alts: [{ title: "If I hadn't insisted that my mother take me to take photo stickers a second time.", other: "I did not ask my mother to take me to take photo stickers a second time. The first happy time stayed our only time." }],
+    note: "The first time she took me, we were so happy, so I thought the second time would be happy too. But she didn't really want to go, and she thought I was being too much. The photos came out awkward, and we were not happy." },
+  { stage: "Elementary school", alts: [{ title: "If I had studied English properly in elementary school.", other: "I studied English properly in elementary school." }] },
+  { stage: "Middle school", alts: [{ title: "If I had gone to the parent-child event in middle school.", other: "I went to the parent-child event in middle school with my parent." }] },
+  { stage: "Middle school", alts: [{ title: "If I had stayed in touch with my best friend from middle school.", other: "I stayed in touch with my best friend from middle school." }] },
+  { stage: "Middle school", alts: [{ title: "If I hadn't agreed to change deskmates in ninth grade.", other: "In ninth grade, I said no to changing deskmates, and I kept my deskmate." }] },
+  { stage: "Middle school", alts: [{ title: "If I hadn't read the time wrong in the high school entrance exam, and I had finished the chemistry test.", other: "In the high school entrance exam, I read the time correctly and finished the chemistry test." }] },
+  { stage: "High school", alts: [{ title: "If I hadn't cut my hair short in high school.", other: "In high school, I did not cut my hair short. I kept it long." }] },
+  { stage: "High school", alts: [{ title: "If I had chosen the humanities track in high school.", other: "In high school, I chose the humanities track." }] },
+  { stage: "High school", alts: [{ title: "If I hadn't chosen the art college entrance exam.", other: "In high school, I did not take the art college entrance exam. I took the regular exam and chose a different major." }],
+    note: "I wonder what I would be studying, where I would go to college, and where I would work now." },
+  { stage: "High school", alts: [{ title: "If I had taken care of my weight and my skin during art training camp.", other: "During art training camp, I took care of my weight and my skin." }] },
+  { stage: "College", alts: [{ title: "If I had chosen fashion design in college.", other: "In college, I chose fashion design as my direction." }] },
+  { stage: "College", alts: [{ title: "If I hadn't gotten angry at my roommate for waking me up.", other: "In college, when my roommate woke me up, I did not get angry. I stayed calm." }] },
+  { stage: "College", alts: [{ title: "If I had chosen a curating advisor for my graduation project.", other: "For my graduation project, I chose an advisor in curating." }] },
+  { stage: "College", alts: [{ title: "If I had chosen to live with my roommate in my senior year.", other: "In my senior year of college, I rented an apartment with my roommate." }] },
+  { stage: "After college", alts: [{ title: "If I had chosen to take the civil service exam after college.", other: "After college, I took the civil service exam." }] },
+  { stage: "After college", alts: [{ title: "If I hadn't fallen in love while I was preparing for the exams.", other: "While preparing for my exams, I did not fall in love. I studied alone." }] },
+  { stage: "Master's", alts: [
+      { title: "If I had stayed in China and studied with Professor Ji.", other: "I stayed in China and became Professor Ji's graduate student." },
+      { title: "If I had chosen MICA for my master's.", other: "I went to MICA in Baltimore for my master's." },
+      { title: "If I had chosen SAIC in Chicago for my master's.", other: "I went to SAIC in Chicago for my master's." },
+      { title: "If I had chosen SCAD in Savannah for my master's.", other: "I went to SCAD in Savannah for my master's." },
+      { title: "If I had chosen Boston University for my master's.", other: "I went to Boston University for my master's." }
+    ] },
+  { stage: "Now", alts: [{ title: "If I don't apply for a PhD, and I go home to find a job.", other: "I do not apply for a PhD. I go home and find a job." }] }
+];
+const STAGES = ['Childhood', 'Elementary school', 'Middle school', 'High school', 'College', 'After college', "Master's", 'Now'];
+
+// =====================================================================
+//  六个维度 = Carol Ryff 的心理幸福感六维度模型（Six-factor model of psychological well-being）
+//  不再让人打分：现在的我是一个隐形的起点（每项都是 5）。每个想象出来的时刻会让这六项变化（-2 到 +2）
+//  一路累加 = 那个版本的我变成了什么样；它会被告诉 AI，推动接下来的故事（观众只看到文字，不看到数字）
+// =====================================================================
+const ATTRS = [
+  { key: 'autonomy',   name: 'Autonomy',        color: '#4b88c7', ask: 'I decide things for myself, without worrying too much about what others think.',
+    more: 'more independent', less: 'more worried about what others think' },
+  { key: 'mastery',    name: 'Mastery',         color: '#5e9b5a', ask: 'I feel in control of my daily life.',
+    more: 'more in control of my daily life', less: 'less in control of my daily life' },
+  { key: 'growth',     name: 'Growth',          color: '#e3b23c', ask: 'I keep growing and I am open to new experiences.',
+    more: 'more open to new experiences', less: 'more stuck in place' },
+  { key: 'relations',  name: 'Relations',       color: '#d9734e', ask: 'I have warm, close relationships with people.',
+    more: 'closer to the people around me', less: 'more distant from people' },
+  { key: 'purpose',    name: 'Purpose',         color: '#8b74c0', ask: 'I know what my life is for.',
+    more: 'more sure about what my life is for', less: 'less sure about what my life is for' },
+  { key: 'acceptance', name: 'Self-acceptance', color: '#e07fa0', ask: 'I like who I am.',
+    more: 'more at peace with who I am', less: 'harder on myself' }
+];
+const UNKNOWN = '#b9b1a2';
+const ME0 = Object.fromEntries(ATTRS.map(a => [a.key, 5]));   // 现在的我：隐形的起点
+
+// ---- System message（作业要提交的 prompt） ----
+const SYSTEM_PROMPT = `You help a person imagine the lives they did not live.
+Always write as the person, in first person: use "I", "me", "my". Never write "she", "he" or "they" for the person.
+Write calm and quiet, never dramatic. Use short, simple sentences.
+In this other life, I have slowly become a different person. Let what I do come from who I have become, even if the real me would never do it.
+The moment includes something gained AND something lost; never make it clearly better or worse.
+Give: a title that says plainly what happens in this moment, with a verb and a concrete person, place or thing (not an abstract word); when it happens; a story of 2-3 short sentences in first person; what I gain (a few words); and what I lose (a few words).
+Also rate how this moment changes me in six ways, each from -2 (much less) to 2 (much more): autonomy (independence), mastery (control over daily life), growth (openness to new experiences), relations (closeness to others), purpose (sense of meaning), acceptance (self-acceptance). Most should be 0.`;
+// 不给例子：实测 Qwen 1.5B 会把例子原样抄回来。格式由下面的 JSON schema 强制保证。
+const E = { type: 'integer', enum: [-2, -1, 0, 1, 2] };
+const WHEN = ['a few months later', 'one year later', 'two years later', 'three years later', 'five years later', 'ten years later'];
+const SCHEMA = {
+  type: 'object', required: ['title', 'age', 'story', 'gain', 'loss', 'effects'],
+  properties: {
+    title: { type: 'string', maxLength: 60 }, age: { type: 'string', enum: WHEN }, story: { type: 'string', maxLength: 450 },
+    gain: { type: 'string', maxLength: 100 }, loss: { type: 'string', maxLength: 100 },
+    effects: { type: 'object', required: ATTRS.map(a => a.key), properties: Object.fromEntries(ATTRS.map(a => [a.key, E])) }
+  }
+};
+// 两条分支分开问，方向不同：一个是"我做的决定"，一个是"意外发生的事"
+const DIRS = [
+  { kind: 'my choice', text: 'It is something I decide to do.' },
+  { kind: 'by chance', text: 'It is something that happens to me, that I did not plan or choose.' }
+];
+// 随机的"种子"：每次请求随机抽一个具体的小元素，逼小模型往不同方向想，避免重复（可以随意增删）
+const THINGS = ['a phone call', 'a letter', 'a train', 'a rainy day', 'a small apartment', 'a birthday', 'an old friend', 'a job offer', 'a teacher',
+  'a holiday back home', 'a pet', 'a hospital', 'a new city', 'a gift', 'a mistake', 'an exhibition', 'a wedding', 'a move', 'a quarrel', 'a long walk',
+  'a photograph', 'a meal with my parents', 'a stranger', 'an exam', 'a song'];
+const pick = a => a[Math.floor(Math.random() * a.length)];
+
+// =====================================================================
+//  数据
+// =====================================================================
+let life = null, idCounter = 0, selected = null, me = ME0;
+const $ = id => document.getElementById(id);
+const NS = 'http://www.w3.org/2000/svg';
+
+function freshLife() {
+  idCounter = 0;
+  return MY_LIFE.map(m => newMoment(m.stage, m.alts, m.note));
+}
+function newMoment(stage, alts, note) {
+  return { id: ++idCounter, stage, note: note || '',
+    alts: alts.map(t => ({ id: ++idCounter, title: t.title, other: t.other || t.title, story: note || '', gain: '', loss: '', age: stage, reflection: '', children: [] })) };
+}
+function findPath(target) {
+  for (const s of life) for (const a of s.alts) { const p = walk(a, target, [s]); if (p) return p; }
+  return null;
+}
+function walk(node, target, trail) {
+  trail = [...trail, node];
+  if (node === target) return trail;
+  for (const c of node.children) { const r = walk(c, target, trail); if (r) return r; }
+  return null;
+}
+function dominant(n) {
+  if (!n.effects) return null;
+  const top = Math.max(...ATTRS.map(a => Math.abs(n.effects[a.key] || 0)));
+  if (!top) return null;
+  const ties = ATTRS.filter(a => Math.abs(n.effects[a.key] || 0) === top);       // 并列最大的几项
+  const a = ties[n.id % ties.length];
+  return { ...a, v: n.effects[a.key] };
+}
+function magnitude(n) { return n.effects ? ATTRS.reduce((s, a) => s + Math.abs(n.effects[a.key] || 0), 0) : 0; }
+
+// ---- 那个版本的我：现在的我 + 一路上的变化 ----
+const clamp = v => Math.max(0, Math.min(10, v));
+function profile(n) {
+  const base = me || Object.fromEntries(ATTRS.map(a => [a.key, 5]));
+  const steps = (findPath(n) || []).slice(2).filter(p => p.effects);
+  return Object.fromEntries(ATTRS.map(a => [a.key, clamp(base[a.key] + steps.reduce((s, p) => s + (p.effects[a.key] || 0), 0))]));
+}
+function distance(n) {      // 0 = 还是我；1 = 完全变成了另一个人
+  if (!me || !n.effects) return 0;
+  const p = profile(n);
+  return Math.min(1, ATTRS.reduce((s, a) => s + Math.abs(p[a.key] - me[a.key]), 0) / ATTRS.length / 4);
+}
+function changes(n) {       // 用文字描述"那个版本的我"和现在的我差在哪里
+  if (!me) return [];
+  const p = profile(n);
+  return ATTRS.map(a => ({ a, d: p[a.key] - me[a.key] })).filter(x => Math.abs(x.d) >= 1)
+    .sort((x, y) => Math.abs(y.d) - Math.abs(x.d))
+    .map(x => (Math.abs(x.d) >= 3 ? 'much ' : (Math.abs(x.d) === 1 ? 'a little ' : '')) + (x.d > 0 ? x.a.more : x.a.less));
+}
+
+// =====================================================================
+//  调用本地模型（Workshop 3）
+// =====================================================================
+async function callModel(system, user, schema, temperature, maxTokens) {
+  const base = $('base').value.replace(/\/$/, '');
+  const res = await fetch(base + '/chat/completions', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      model: $('model').value, temperature, max_tokens: maxTokens,
+      response_format: { type: 'json_schema', json_schema: { name: 'answer', schema } },
+      ...(base.includes('9931') ? { thinking_budget_tokens: 0 } : {}),
+      messages: [{ role: 'system', content: system }, { role: 'user', content: user }]
+    })
+  });
+  if (!res.ok) throw new Error(`Server said ${res.status}: ${await res.text()}`);
+  const text = (await res.json()).choices[0].message.content;
+  try { return JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1)); }
+  catch (e) { throw new Error('The model did not return valid JSON. Try again.\n\nIt said:\n' + text); }
+}
+
+async function askMoment(userPrompt) {
+  const o = await callModel(SYSTEM_PROMPT, userPrompt, SCHEMA, +$('temp').value, 550);
+  // 整理：截掉被长度限制切断的半句话
+  const toSentence = t => { t = String(t || '').trim(); const i = Math.max(t.lastIndexOf('.'), t.lastIndexOf('!'), t.lastIndexOf('?')); return i > 20 && i < t.length - 1 ? t.slice(0, i + 1) : t; };
+  const toWords = t => { t = String(t || '').trim(); return t.length >= 95 ? t.slice(0, t.lastIndexOf(' ')) + '…' : t; };
+  o.story = toSentence(o.story); o.gain = toWords(o.gain); o.loss = toWords(o.loss);
+  if (!o.title || o.title.length < 4) o.title = o.story.split(/[.,]/)[0].split(' ').slice(0, 8).join(' ');
+  return o;
+}
+const firstPerson = o => /\b(I|my|me)\b/.test(o.story);
+// 相似度：两句话里共同的实词占多少（标题有一半的词一样就算重复）
+// 空泛的标题（实测小模型很爱用）：出现这些词就重写
+const GENERIC = /\b(unexpected|journey|leap|choice|decision|moment|turning point|beginning|chapter|path|surprise|new life|the day)\b/i;
+// 从一句话里截出简短的标题：最多 9 个词，结尾不停在 a / the / with 这类词上
+function shortTitle(x) {
+  let w = x.trim().split(/\s+/).slice(0, 9);
+  while (w.length > 3 && /^(a|an|the|with|to|of|and|in|on|at|for|my|from|about|that|was|is|i)$/i.test(w[w.length - 1])) w.pop();
+  return w.join(' ').replace(/^./, c => c.toUpperCase());
+}
+const allTitles = () => life.flatMap(m => m.alts.flatMap(a => allNodes(a).slice(1).map(n => n.title)));
+const STOP = new Set('with about that from this have were when then they there what into very just felt feel would could after before every some more much like also been being will your their them only than over still back home life time made make each other because while where which'.split(' '));
+const words = t => new Set(String(t || '').toLowerCase().replace(/[^a-z\s]/g, ' ').split(/\s+/).filter(w => w.length > 3 && !STOP.has(w)));
+const sim = (a, b) => { const A = words(a), B = words(b); if (!A.size || !B.size) return 0; let n = 0; A.forEach(w => { if (B.has(w)) n++; }); return n / Math.min(A.size, B.size); };
+
+// ---- 为某个节点想象"下一个时刻"（长新分支、重新想象，都用这一个函数） ----
+// avoidNode：重新想象某个节点时，把它自己排除在比较之外
+async function imagineAfter(parent, dir, made = [], avoidNode = null) {
+  const path = findPath(parent), moment = path[0], first = path[1];
+  // 起点写成"多年以前已经发生的事"，历史只告诉它"上一件事"：
+  // 实测把所有标题都给它时，小模型会照抄标题；起点写成现在时，它会一直重复"我决定去……"
+  const last = path.length > 2 ? path[path.length - 1] : null;
+  const become = changes(parent);
+  const prompt = thing =>
+`Years ago, during ${moment.stage.toLowerCase()}, my real life went one way. In the other life I didn't live, it went another way: ${first.other || first.title}
+${moment.note ? 'What really happened in my real life: ' + moment.note + '\n' : ''}That choice is already in the past. Do not write about making that choice again.
+${last ? `The last thing that happened in this other life (${last.age}): ${last.title}.\n` : ''}
+Who I have become in this other life, compared with the real me now: ${become.length ? become.join('; ') + '.' : 'so far I am still much like the real me.'}
+
+Now time has passed. Imagine a NEW moment, in a new situation, that has not happened yet.
+${dir.text}
+This moment involves ${thing}.
+Write it in first person ("I").`;
+  // 要比较的对象：这一整条另一种人生里的所有时刻（包括上一层、同级、堂兄弟），以及刚生成的另一个分支
+  const branch = allNodes(first).slice(1).filter(n => n !== avoidNode);
+  const titles = [first.other || first.title, ...allTitles().filter((t, i, arr) => !avoidNode || t !== avoidNode.title), ...made.map(m => m.title)];
+  const stories = [first.other || '', ...branch.map(n => n.story), ...made.map(m => m.story)].filter(Boolean);
+  const usedSeeds = new Set(path.slice(1).map(n => n.seed).filter(Boolean));
+  const repeats = o => titles.some(t => sim(o.title, t) >= .5) || stories.some(t => sim(o.story, t) >= .65);
+  let o, thing, tries = 0;
+  do {
+    const fresh = THINGS.filter(t => !usedSeeds.has(t));            // 同一条人生里不重复用同一颗种子
+    thing = pick(fresh.length ? fresh : THINGS);
+    o = await askMoment(prompt(thing));
+    tries++;
+  } while (tries < 4 && (!firstPerson(o) || GENERIC.test(o.title) || repeats(o)));
+  // 试了 4 次标题还是空泛或重复 → 用它自己故事里的一句话当标题
+  if (GENERIC.test(o.title) || titles.some(t => sim(o.title, t) >= .5)) {
+    const clause = o.story.split(/[.,;!?]/).map(x => x.trim()).find(x => x.split(' ').length >= 3 && !titles.some(t => sim(x, t) >= .5));
+    if (clause) o.title = shortTitle(clause);
+  }
+  o.kind = dir.kind; o.seed = thing;
+  return o;
+}
+
+async function expand(node, btn) {
+  const err = $('cardErr'); err.textContent = '';
+  btn.disabled = true;
+  try {
+    const made = [];
+    for (const dir of DIRS) {
+      btn.textContent = `imagining ${made.length + 1} of 2…`;
+      made.push(await imagineAfter(node, dir, made));
+    }
+    made.forEach(o => node.children.push({
+      id: ++idCounter, title: o.title, story: o.story, gain: o.gain || '', loss: o.loss || '', age: o.age || '', kind: o.kind, seed: o.seed,
+      effects: o.effects || null, reflection: '', children: [], born: Date.now()
+    }));
+    autosave(); build(); openCard(node); focusOn(node, node.children);
+  } catch (e) {
+    err.textContent = modelError(e);
+    btn.disabled = false; btn.textContent = 'What happens next?';
+  }
+}
+function modelError(e) {
+  return e.message.includes('Failed to fetch') ? 'Could not reach the local model. Is the Llama App open? Press Connect at the top.' : e.message;
+}
+
+// ---- 重新想象某一个时刻（内容和别的时刻重复时用） ----
+async function reimagine(n) {
+  const path = findPath(n), parent = path[path.length - 2];
+  const dir = DIRS.find(d => d.kind === n.kind) || DIRS[0];
+  const o = await imagineAfter(parent, dir, [], n);
+  Object.assign(n, { title: o.title, story: o.story, gain: o.gain || '', loss: o.loss || '', age: o.age || n.age, seed: o.seed, effects: o.effects || n.effects, letter: '', born: Date.now() });
+}
+
+// =====================================================================
+//  一封信：这个时刻的"另一个我"写给真实的我
+//  任何想象出来的节点都可以写，不需要走到尽头
+// =====================================================================
+const LETTER_PROMPT = `You are a version of a person who lived a different life. You are writing a short letter to the real person, the one who chose the other way.
+Write in first person ("I"), and call the real person "you".
+Write calm and quiet, never dramatic. Use short, simple sentences.
+Talk about one or two small, concrete things from your life: a place, a person, a habit, an object.
+Be honest about what you have and what you miss. Do not say which life is better. Do not give advice. Do not ask the real person to change anything.
+Write 4 to 6 sentences. Do not write a greeting like "Dear" and do not sign your name.`;
+const LETTER_SCHEMA = { type: 'object', required: ['letter'], properties: { letter: { type: 'string', maxLength: 800 } } };
+
+async function writeLetter(n) {
+  const path = findPath(n), moment = path[0], first = path[1];
+  const steps = path.slice(2);                    // 这条人生里发生过的事，按时间顺序
+  const become = changes(n);
+  const user =
+`The moment my life split: during ${moment.stage.toLowerCase()}. In the real life, it went one way. In my life, it went another way: ${first.other || first.title}
+${moment.note ? 'What happened in the real life: ' + moment.note + '\n' : ''}
+What has happened in my life since then:
+${steps.map(s => `- ${s.age || 'later'}: ${s.title}. ${s.story || ''}`).join('\n')}
+
+Who I have become, compared with the real person: ${become.length ? become.join('; ') + '.' : 'I am still quite like them.'}
+
+Now write the letter, from me (in this moment: ${n.title}) to the real person.`;
+  const o = await callModel(LETTER_PROMPT, user, LETTER_SCHEMA, +$('temp').value, 420);
+  let t = String(o.letter || '').trim().replace(/^dear[^\n,]*,?\s*/i, '');
+  const i = Math.max(t.lastIndexOf('.'), t.lastIndexOf('!'), t.lastIndexOf('?'));   // 截掉被切断的半句话
+  if (i > 40 && i < t.length - 1) t = t.slice(0, i + 1);
+  return t;
+}
+
+// 把变化写成一句话，而不是分数
+function becomeSentence(n) {
+  const ch = changes(n).slice(0, 3);
+  if (!ch.length) return 'So far, I am still much like the real me.';
+  const list = ch.length === 1 ? ch[0] : ch.slice(0, -1).join(', ') + ' and ' + ch[ch.length - 1];
+  return 'In this life, I have become ' + list + '.';
+}
+
+// ---- 找出内容重复的时刻：故事和上一层或同级的故事太像 ----
+function findRepeats() {
+  const out = [];
+  life.forEach(m => m.alts.forEach(a => {
+    const walkDup = (parent) => parent.children.forEach((c, i) => {
+      const against = [parent, ...parent.children.slice(0, i)].map(x => x.story).filter(Boolean);
+      if (against.some(t => sim(c.story, t) >= .65)) out.push(c);
+      walkDup(c);
+    });
+    walkDup(a);
+  }));
+  return out;
+}
+async function fixRepeats() {
+  const list = findRepeats(), btn = $('fixBtn');
+  btn.disabled = true;
+  for (let i = 0; i < list.length; i++) {
+    btn.textContent = `re-imagining ${i + 1} of ${list.length}…`;
+    try { await reimagine(list[i]); } catch (e) { alert(modelError(e)); break; }
+  }
+  btn.disabled = false; autosave(); build(); if (selected) openCard(selected);
+}
+
+// =====================================================================
+//  添加新的"如果"：输入一句话 + 选人生阶段 → 放到主线上
+//  AI 只负责翻译成英文的 "If I…"（实测让它判断阶段，它总是选错，所以阶段由我自己选）
+// =====================================================================
+let pendingTitle = null;
+const TRANSLATE = `A person tells you a "what if" about their own life. They may write in Chinese or English.
+Return the title: their sentence translated to English, in first person, starting with "If I". Keep their meaning. Do not add any result.`;
+async function addWhatIf() {
+  const text = $('addText').value.trim(), stage = $('addStage').value, btn = $('addBtn');
+  if (!text) return;
+  let finalTitle;
+  if (pendingTitle === null) {
+    let title;
+    if (/^(what if|if)\b/i.test(text) && !/[^\x00-\x7F]/.test(text)) {          // 已经是英文的 "If…"：不经过 AI
+      title = text.replace(/^what if/i, 'If');
+    } else {
+      btn.disabled = true; $('addMsg').textContent = 'translating…';
+      try { title = (await callModel(TRANSLATE, text, { type: 'object', required: ['title'], properties: { title: { type: 'string', maxLength: 140 } } }, 0.1, 120)).title; }
+      catch (e) { $('addMsg').textContent = e.message.includes('Failed to fetch') ? 'Could not reach the local model. Is the Llama App open?' : e.message; btn.disabled = false; return; }
+      btn.disabled = false;
+    }
+    title = title.trim().replace(/^./, c => c.toUpperCase()).replace(/[?.!]*$/, '.');
+    if (title.toLowerCase() !== text.toLowerCase().replace(/[?.!]*$/, '.').replace(/^what if/i, 'if')) {
+      // 翻译过了：先让我确认或修改
+      pendingTitle = title; $('addText').value = title; btn.textContent = 'Add to my life';
+      $('addMsg').textContent = 'Check the sentence, fix it if needed, then add it.';
+      return;
+    }
+    finalTitle = title;
+  } else {
+    finalTitle = text.replace(/^what if/i, 'If');
+  }
+  const title = finalTitle;
+  const m = newMoment(stage, [{ title, other: title }]);
+  m.added = true;
+  // 放在同一阶段的最后；如果这个阶段还没有，就按阶段顺序插进去
+  let idx = -1;
+  life.forEach((x, i) => { if (x.stage === stage) idx = i; });
+  if (idx < 0) { idx = life.findIndex(x => STAGES.indexOf(x.stage) > STAGES.indexOf(stage)) - 1; if (idx < -1) idx = life.length - 1; }
+  life.splice(idx + 1, 0, m);
+  pendingTitle = null; $('addText').value = ''; btn.textContent = 'Add'; $('addMsg').textContent = '';
+  autosave(); selected = m.alts[0]; build(); openCard(selected); focusOn(selected);
+}
+
+// =====================================================================
+//  布局：竖直方向按时间排；横向离主线多远 = 那个版本的我离现在的我有多远
+// =====================================================================
+const LEAF_H = 42, GAP = 62;
+const NEAR = 120, FAR = 560;                     // 0% 在主线旁 NEAR 处；100% 在 NEAR + FAR 处
+const spineX = u => 34 * Math.sin(u / 170) + 14 * Math.sin(u / 57);
+const offsetFor = far => NEAR + 40 + far * FAR;
+function rand(seed) { let s = (seed * 9301 + 49297) % 233280; return () => ((s = (s * 9301 + 49297) % 233280) / 233280); }
+function leaves(n) { return n.children.length ? n.children.reduce((s, c) => s + leaves(c), 0) : 1; }
+
+function placeBranch(node, depth, top, side) {      // 先按时间给每个节点分配竖直位置
+  const R = rand(node.id * 13);
+  node._side = side; node._depth = depth;
+  if (!node.children.length) { node._by = -(top - LEAF_H / 2) + (R() - .5) * 16; return top - LEAF_H; }
+  let t = top;
+  node.children.forEach(c => t = placeBranch(c, depth + 1, t, side));
+  const ys = node.children.map(c => c._by);
+  node._by = (ys[0] + ys[ys.length - 1]) / 2 + (R() - .5) * 20;
+  return t;
+}
+function layout() {
+  const cursor = { '-1': 40, '1': 40 };
+  let prevU = 40;
+  const nodes = [];
+  life.forEach((m, i) => {
+    const side = i % 2 ? 1 : -1;
+    const h = m.alts.reduce((s, a) => s + leaves(a), 0) * LEAF_H;
+    m._side = side;
+    const u = Math.max(prevU + GAP, cursor[side] + h / 2 + 16);
+    m._bx = spineX(u); m._by = -u;
+    let top = u + h / 2;
+    m.alts.forEach(a => { top = placeBranch(a, 1, top, side); allNodes(a).forEach(n => nodes.push(n)); });
+    cursor[side] = u + h / 2;
+    prevU = u;
+  });
+  // 横向：离现在的我越远，离主线越远（走了很多步也可能绕回主线附近）
+  nodes.forEach(n => {
+    n._far = distance(n);
+    const R = rand(n.id * 7);
+    n._tx = spineX(-n._by) + n._side * (n._depth === 1 ? NEAR : offsetFor(n._far) + (R() - .5) * 50);
+    n._bx = n._tx;
+  });
+  // 互相推开：避免节点和文字叠在一起（有机地挤开，而不是排成格子）
+  for (let it = 0; it < 70; it++) {
+    for (let i = 0; i < nodes.length; i++) for (let j = i + 1; j < nodes.length; j++) {
+      const a = nodes[i], b = nodes[j];
+      const dx = b._bx - a._bx, dy = b._by - a._by;
+      if (Math.abs(dx) < 150 && Math.abs(dy) < 36) {
+        const push = (36 - Math.abs(dy)) / 2 * (dy >= 0 ? 1 : -1) || 1;
+        if (a._depth > 1) a._by -= push * .6; if (b._depth > 1) b._by += push * .6;
+        const pushX = (150 - Math.abs(dx)) * .04 * (dx >= 0 ? 1 : -1);
+        if (a._depth > 1) a._bx -= pushX; if (b._depth > 1) b._bx += pushX;
+      }
+    }
+    nodes.forEach(n => { if (n._depth > 1) n._bx += (n._tx - n._bx) * .25; });
+  }
+  return prevU + 100;
+}
+
+// =====================================================================
+//  画图（结构变化时重建一次；漂浮动画每一帧只更新位置）
+// =====================================================================
+const refs = new Map();
+let nowU = 0, bounds = null, branchNodes = [];
+let repeatIds = new Set();
+function el(tag, attrs, parent) {
+  const e = document.createElementNS(NS, tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (parent) parent.appendChild(e);
+  return e;
+}
+function allNodes(n, out = []) { out.push(n); n.children.forEach(c => allNodes(c, out)); return out; }
+
+function build() {
+  const svg = $('svg');
+  svg.innerHTML = `
+    <defs>
+      <filter id="wc" x="-60%" y="-60%" width="220%" height="220%">
+        <feTurbulence type="fractalNoise" baseFrequency="0.07" numOctaves="2" seed="4"/>
+        <feDisplacementMap in="SourceGraphic" scale="7"/>
+        <feGaussianBlur stdDeviation="0.5"/>
+      </filter>
+      <filter id="bloom" x="-100%" y="-100%" width="300%" height="300%"><feGaussianBlur stdDeviation="9"/></filter>
+      ${[0.5, 1.3, 2.2, 3.2, 4.4].map((b, i) => `<filter id="wc${i}" x="-80%" y="-80%" width="260%" height="260%">
+        <feTurbulence type="fractalNoise" baseFrequency="0.07" numOctaves="2" seed="4"/>
+        <feDisplacementMap in="SourceGraphic" scale="${7 + i * 2}"/>
+        <feGaussianBlur stdDeviation="${b}"/></filter>`).join('')}
+    </defs>`;
+  refs.clear();
+  nowU = layout();
+  const gGuide = el('g', {}, svg), gBloom = el('g', {}, svg), gThreads = el('g', {}, svg), gLinks = el('g', {}, svg), gSpine = el('g', {}, svg), gNodes = el('g', {}, svg);
+
+  // 淡淡的等距线：越往外，离现在的我越远（不标数字）
+  [.25, .5, .75, 1].forEach(p => [-1, 1].forEach(side => {
+    let gd = '';
+    for (let u = 0; u <= nowU; u += 16) gd += `${u ? ' L' : 'M'}${(spineX(u) + side * offsetFor(p)).toFixed(1)},${-u}`;
+    el('path', { d: gd, fill: 'none', stroke: 'var(--faint)', 'stroke-width': .7, 'stroke-dasharray': '1 6', opacity: .8 - p * .45 }, gGuide);
+  }));
+
+  // 主线：真实的人生（不漂浮，是唯一确定的东西）
+  let d = `M${spineX(0)},0`;
+  for (let u = 12; u <= nowU; u += 12) d += ` L${spineX(u).toFixed(1)},${-u}`;
+  el('path', { class: 'spine', d }, gSpine);
+  let last = '';
+  life.forEach(m => {
+    el('circle', { cx: m._bx, cy: m._by, r: 3.2, fill: 'var(--ink)' }, gSpine);
+    if (m.stage !== last) {
+      last = m.stage;
+      const s = -m._side;
+      el('text', { class: 'stageLabel', x: m._bx + s * 14, y: m._by + 3, 'text-anchor': s > 0 ? 'start' : 'end' }, gSpine).textContent = m.stage.toUpperCase();
+    }
+  });
+  const hub = (u, label, below) => {
+    const g = el('g', { transform: `translate(${spineX(u)},${-u})` }, gSpine);
+    el('circle', { r: below ? 18 : 10, fill: 'none', stroke: 'var(--ink)', 'stroke-dasharray': '2 3', class: 'spin' }, g);
+    el('circle', { r: below ? 4 : 3, fill: 'var(--ink)' }, g);
+    el('text', { class: 'stageLabel', y: below ? 38 : -18, 'text-anchor': 'middle', style: 'font-size:10px;fill:var(--ink)' }, g).textContent = label;
+  };
+  hub(0, 'I WAS BORN', true);
+  hub(nowU, 'NOW', false);
+
+  // 想象出来的人生：水彩一样的节点
+  branchNodes = [];
+  const lit = new Set(selected ? (findPath(selected) || []).map(n => n.id) : []);
+  life.forEach(m => m.alts.forEach(a => allNodes(a).forEach(n => {
+    branchNodes.push(n);
+    const parent = n._depth === 1 ? m : findParent(a, n);
+    const dom = dominant(n), col = dom ? dom.color : UNKNOWN, mag = magnitude(n);
+    const isLit = lit.has(n.id);
+
+    const link = el('path', { class: 'link', stroke: n._depth === 1 ? 'var(--ink)' : col,
+      'stroke-width': isLit ? 2 : (n._depth === 1 ? .8 : 1), 'stroke-opacity': isLit ? .95 : (n._depth === 1 ? .55 : .5),
+      'stroke-dasharray': n._depth === 1 ? '1 3' : 'none' }, gLinks);
+    const dot = el('circle', { r: 1.6, fill: 'var(--ink)', opacity: .6 }, gLinks);
+    const bloom = el('circle', { r: 26 + mag * 4, fill: col, opacity: dom ? .13 : .07, filter: 'url(#bloom)' }, gBloom);
+
+    const g = el('g', { class: 'node' + (n === selected ? ' sel' : '') }, gNodes);
+    const inner = el('g', { class: (n.born && Date.now() - n.born < 2500) ? 'appear' : '' }, g);
+    const r = dom ? 8 + mag * 1.6 : 9;
+    // 离现在的我越远，颜色越淡（越不像真的）
+    const blur = `url(#wc${Math.min(4, Math.round((n._far || 0) * 5))})`;            // 越远越失焦
+    el('circle', { r, fill: col, 'fill-opacity': dom ? .58 - .25 * n._far : .35, filter: blur }, inner);
+    el('circle', { r: r * .55, fill: 'none', stroke: col, 'stroke-opacity': .9 - .4 * n._far, 'stroke-width': .9, filter: blur }, inner);
+    el('circle', { r: 1.8, fill: dom && dom.v < 0 ? 'var(--ink)' : '#fff' }, inner);
+    if (n === selected) el('circle', { r: r + 11, fill: 'none', stroke: 'var(--ink)', 'stroke-width': 1, 'stroke-dasharray': '4 4', class: 'spin' }, inner);
+    if (!n.children.length) {
+      const R = rand(n.id + 7);
+      for (let i = 0; i < 5; i++) el('circle', { cx: n._side * (r + 6 + R() * 16), cy: (R() - .5) * 26, r: 1 + R() * 1.8, fill: col, opacity: .45 }, inner);
+    }
+    const max = n === selected ? 60 : (n.children.length ? 24 : 34);
+    const label = n.title.length > max ? n.title.slice(0, max - 2) + '…' : n.title;
+    el('text', { x: n._side * (r + 6), y: -r - 3, 'text-anchor': n._side > 0 ? 'start' : 'end', style: n === selected ? '' : `opacity:${(.75 - .35 * (n._far || 0)).toFixed(2)}` }, g).textContent = label;
+    // 连回真实人生的细线：越远越细、越断续
+    const thread = n._depth > 1 ? el('path', { fill: 'none', stroke: 'var(--ink)', 'stroke-width': (.9 * (1 - n._far) + .2).toFixed(2),
+      'stroke-dasharray': `1.5 ${(2 + n._far * 12).toFixed(1)}`, opacity: (.3 * (1 - n._far) + .07).toFixed(2) }, gThreads) : null;
+
+    g.addEventListener('click', e => { e.stopPropagation(); if (moved) return; selected = n; build(); openCard(n); focusOn(n); });
+    refs.set(n.id, { g, link, dot, bloom, parent, thread });
+  })));
+
+  const xs = branchNodes.map(n => n._bx);
+  bounds = { x0: Math.min(...xs, -offsetFor(1)) - 200, x1: Math.max(...xs, offsetFor(1)) + 200, y0: -nowU - 70, y1: 90 };
+  if (!view) startView();
+  applyView();
+  drawLegend();
+  drawNav();
+  const reps = findRepeats(); repeatIds = new Set(reps.map(n => n.id));
+  if (!$('fixBtn').disabled) { $('fixBtn').style.display = reps.length ? '' : 'none'; $('fixBtn').textContent = `Fix ${reps.length} repeat${reps.length > 1 ? 's' : ''}`; }
+}
+function findParent(root, target) {
+  for (const c of root.children) { if (c === target) return root; const p = findParent(c, target); if (p) return p; }
+  return null;
+}
+
+// 漂浮：那个版本的我离现在的我越远，漂得越厉害
+function pos(n, t) {
+  if (!n._depth) return { x: n._bx, y: n._by };
+  const ph = n.id * 1.7, amp = n._depth === 1 ? 2.5 : Math.min(3 + n._depth * .8 + (n._far || 0) * 18, 22);
+  return { x: n._bx + amp * Math.sin(t / 2300 + ph), y: n._by + amp * .8 * Math.cos(t / 2900 + ph * 1.3) };
+}
+function animate(t) {
+  branchNodes.forEach(n => {
+    const ref = refs.get(n.id); if (!ref) return;
+    const p = pos(n, t), q = pos(ref.parent, t);
+    ref.g.setAttribute('transform', `translate(${p.x.toFixed(1)},${p.y.toFixed(1)})`);
+    ref.bloom.setAttribute('cx', p.x); ref.bloom.setAttribute('cy', p.y);
+    const dx = p.x - q.x, w = 4 * Math.sin(t / 3100 + n.id);
+    const c1x = q.x + dx * .5, c1y = q.y + w, c2x = p.x - dx * .5, c2y = p.y - w;
+    ref.link.setAttribute('d', `M${q.x.toFixed(1)},${q.y.toFixed(1)} C${c1x.toFixed(1)},${c1y.toFixed(1)} ${c2x.toFixed(1)},${c2y.toFixed(1)} ${p.x.toFixed(1)},${p.y.toFixed(1)}`);
+    ref.dot.setAttribute('cx', (q.x + 3 * c1x + 3 * c2x + p.x) / 8);
+    ref.dot.setAttribute('cy', (q.y + 3 * c1y + 3 * c2y + p.y) / 8);
+    if (ref.thread) ref.thread.setAttribute('d', `M${p.x.toFixed(1)},${p.y.toFixed(1)} L${spineX(-p.y).toFixed(1)},${p.y.toFixed(1)}`);
+  });
+  stepCamera(t);
+  if (selected) placeCard(t);
+  if (t - lastNav > 250) { lastNav = t; highlightNav(); }
+  requestAnimationFrame(animate);
+}
+
+// =====================================================================
+//  卡片：故事 + "那个版本的我离现在的我有多远"
+// =====================================================================
+const esc = s => String(s || '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+function openCard(n) {
+  const path = findPath(n), moment = path[0], isFirst = path.length === 2;
+  const card = $('card');
+  let become = '';
+  if (isFirst) {
+    become = `<div class="hint" style="margin-top:6px">Here the other life begins. So far, this is still me.</div>`;
+  } else {
+    become = `<div class="become">${esc(becomeSentence(n))}</div>`;
+  }
+  const letter = n.letter ? `<div class="letter">${esc(n.letter)}<span class="from">— me, ${esc(n.age || 'in that life')}</span></div>` : '';
+  card.innerHTML = `
+    <button class="x" id="cardX">×</button>
+    <div class="eyebrow">${isFirst ? esc(moment.stage) + (moment.added ? ' · added by me' : '') : (esc(n.age) || 'a moment') + (n.kind ? ' · ' + esc(n.kind) : '')}</div>
+    <h3>${esc(n.title)}</h3>
+    ${repeatIds.has(n.id) ? `<div class="err" style="margin:0 0 8px">This moment repeats an earlier one. Press <i>Imagine again</i>.</div>` : ''}
+    ${n.story ? `<p>${esc(n.story)}</p>` : ''}
+    ${become}
+    ${letter}
+    <div class="actions" id="actions"></div>
+    <textarea id="refl" placeholder="What do I feel, reading this?">${esc(n.reflection)}</textarea>
+    <div class="err" id="cardErr"></div>
+    ${n.seed ? `<div class="hint" style="margin-top:8px;font-size:11px">prompted by: ${esc(n.seed)}</div>` : ''}`;
+  const act = $('actions');
+  if (!n.children.length) { const b = mk('What happens next?', () => expand(n, b)); act.appendChild(b); }
+  else act.innerHTML = '<span class="hint">Already drifting further — follow one of its branches.</span>';
+  if (!isFirst) {
+    const again = mk('Imagine again', async () => {
+      again.disabled = true; again.textContent = 're-imagining…'; $('cardErr').textContent = '';
+      try { await reimagine(n); autosave(); build(); openCard(n); }
+      catch (e) { $('cardErr').textContent = modelError(e); again.disabled = false; again.textContent = 'Imagine again'; }
+    });
+    act.appendChild(again);
+    const lb = mk(n.letter ? 'Another letter' : 'A letter from this me', async () => {
+      lb.disabled = true; lb.textContent = 'writing…'; $('cardErr').textContent = '';
+      try { n.letter = await writeLetter(n); autosave(); openCard(n); }
+      catch (e) { $('cardErr').textContent = modelError(e); lb.disabled = false; lb.textContent = n.letter ? 'Another letter' : 'A letter from this me'; }
+    });
+    act.appendChild(lb);
+  }
+  act.appendChild(mk('Reflect', () => { const t = $('refl'); t.style.display = t.style.display === 'block' ? 'none' : 'block'; }));
+  if (n.reflection) $('refl').style.display = 'block';
+  $('refl').oninput = e => { n.reflection = e.target.value; autosave(); };
+  $('cardX').onclick = closeCard;
+  card.onmousedown = e => e.stopPropagation();
+  card.onwheel = e => e.stopPropagation();
+  card.style.display = 'block';
+  $('intro').style.display = 'none';
+}
+function mk(text, fn) { const b = document.createElement('button'); b.textContent = text; b.onclick = fn; return b; }
+function closeCard() { selected = null; $('card').style.display = 'none'; build(); }
+
+function placeCard(t) {
+  const p = pos(selected, t), m = $('svg').getScreenCTM(), st = $('stage').getBoundingClientRect();
+  if (!m) return;
+  const sx = p.x * m.a + m.e - st.left, sy = p.y * m.d + m.f - st.top;
+  const card = $('card'), w = card.offsetWidth, h = card.offsetHeight;
+  let left = selected._side > 0 ? sx - w - 34 : sx + 34;
+  if (left < 10) left = sx + 34;
+  if (left + w > st.width - 10) left = sx - w - 34;
+  const top = Math.max(10, Math.min(sy - 60, st.height - h - 10));
+  card.style.left = left + 'px'; card.style.top = top + 'px';
+}
+
+function drawLegend() {
+  $('legend').innerHTML = `<div class="row">${ATTRS.map(a => `<span><span class="dot" style="background:${a.color}"></span>${a.name}</span>`).join('')}
+    <span><span class="dot" style="background:${UNKNOWN}"></span>not yet imagined</span></div>
+    color = the part of me that changed most in that life.<br>The further a version of me drifts from who I am now, the paler it gets and the more it floats.`;
+}
+
+// =====================================================================
+//  镜头：点哪里飞到哪里；触控板双指滑动 = 移动，双指捏合 = 缩放
+// =====================================================================
+let view = null, moved = false, cam = null, lastNav = 0, beforeOverview = null;
+const READ = 1.15;                                       // 舒服的阅读大小（1 = 一个单位一个像素）
+const stageRect = () => $('stage').getBoundingClientRect();
+const scaleOf = v => stageRect().width / v.w;
+function viewAt(cx, cy, scale) { const st = stageRect(); const w = st.width / scale, h = st.height / scale; return { x: cx - w / 2, y: cy - h / 2, w, h }; }
+function applyView() { $('svg').setAttribute('viewBox', `${view.x} ${view.y} ${view.w} ${view.h}`); }
+function flyTo(target, dur = 700) { cam = { from: { ...view }, to: target, t0: performance.now(), dur }; }
+function stepCamera(t) {
+  if (!cam) return;
+  const k = Math.min(1, (t - cam.t0) / cam.dur), e = k < .5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2;
+  view = Object.fromEntries(['x', 'y', 'w', 'h'].map(p => [p, cam.from[p] + (cam.to[p] - cam.from[p]) * e]));
+  applyView();
+  if (k >= 1) cam = null;
+}
+function startView() {                                   // 打开时：从"我出生"开始，正常阅读大小
+  const st = stageRect();
+  view = viewAt(0, -st.height / READ * .32, READ);
+}
+function overviewView() {
+  const b = bounds, st = stageRect();
+  const scale = Math.min(st.width / (b.x1 - b.x0), st.height / (b.y1 - b.y0));
+  return viewAt((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2, scale);
+}
+function focusOn(n, extra = []) {                        // 让节点（和新长出来的分支）出现在卡片旁边
+  const st = stageRect(), pts = [n, ...extra];
+  const xs = pts.map(p => p._bx), ys = pts.map(p => p._by);
+  const span = Math.max(...xs) - Math.min(...xs), spanY = Math.max(...ys) - Math.min(...ys);
+  let scale = Math.min(READ, (st.width * .5) / (span + 200), (st.height * .8) / (spanY + 160));
+  scale = Math.max(scale, .55);
+  const cx = (Math.min(...xs) + Math.max(...xs)) / 2, cy = (Math.min(...ys) + Math.max(...ys)) / 2;
+  const shift = (st.width / scale) * .16 * (n._side > 0 ? -1 : 1);    // 让内容偏向外侧，卡片在靠主线的一侧
+  flyTo(viewAt(cx + shift, cy, scale));
+  setOverviewBtn(false);
+}
+function setOverviewBtn(on) { beforeOverview = on ? beforeOverview : null; $('overview').textContent = on ? 'Back' : 'Overview'; }
+$('overview').onclick = () => {
+  if (beforeOverview) { flyTo(beforeOverview); setOverviewBtn(false); }
+  else { beforeOverview = { ...view }; flyTo(overviewView(), 900); setOverviewBtn(true); }
+};
+
+// 侧边导航：人生阶段
+function drawNav() {
+  const seen = [];
+  life.forEach(m => { if (!seen.find(x => x.stage === m.stage)) seen.push({ stage: m.stage, u: -m._by }); });
+  const items = [{ stage: 'Now', u: nowU, key: 'NOW' }, ...seen.filter(x => x.stage !== 'Now').reverse(), { stage: 'Born', u: 0 }];
+  $('nav').innerHTML = '<div class="rail"></div>' + items.map((x, i) => `<a data-u="${x.u}" data-i="${i}">${x.stage}</a>`).join('');
+  $('nav').querySelectorAll('a').forEach(a => a.onclick = () => {
+    const u = +a.dataset.u; flyTo(viewAt(spineX(u), -u - (u === 0 ? -stageRect().height / READ * .25 : 0), READ)); setOverviewBtn(false);
+  });
+}
+function highlightNav() {
+  const cy = -(view.y + view.h / 2);
+  let best = null;
+  $('nav').querySelectorAll('a').forEach(a => { const d = Math.abs(+a.dataset.u - cy); if (!best || d < best.d) best = { a, d }; a.classList.remove('on'); });
+  if (best && scaleOf(view) > .4) best.a.classList.add('on');
+}
+
+(() => {
+  const st = $('stage'); let start = null;
+  const ui = e => e.target.closest('.card, .add, .veil, .legend, .zoom, .intro, .nav');
+  st.addEventListener('wheel', e => {
+    if (ui(e)) return;
+    e.preventDefault(); cam = null;
+    const r = st.getBoundingClientRect();
+    if (e.ctrlKey) {                                      // 双指捏合 → 平滑缩放（以手指位置为中心）
+      const cur = scaleOf(view), next = Math.max(.15, Math.min(2.6, cur * Math.exp(-e.deltaY * .012)));
+      const f = next / cur, cx = (e.clientX - r.left) / r.width, cy = (e.clientY - r.top) / r.height;
+      const nx = view.x + view.w * cx, ny = view.y + view.h * cy;
+      view.w /= f; view.h /= f; view.x = nx - view.w * cx; view.y = ny - view.h * cy;
+    } else {                                              // 双指滑动 → 移动
+      const k = view.w / r.width;
+      view.x += e.deltaX * k; view.y += e.deltaY * k;
+    }
+    applyView(); setOverviewBtn(false);
+  }, { passive: false });
+  st.addEventListener('mousedown', e => { if (ui(e)) return; cam = null; start = { x: e.clientX, y: e.clientY, vx: view.x, vy: view.y }; moved = false; });
+  window.addEventListener('mousemove', e => {
+    if (!start) return;
+    const dx = e.clientX - start.x, dy = e.clientY - start.y;
+    if (Math.abs(dx) + Math.abs(dy) > 4) { moved = true; st.classList.add('dragging'); }
+    const k = view.w / st.getBoundingClientRect().width;
+    view.x = start.vx - dx * k; view.y = start.vy - dy * k; applyView();
+  });
+  window.addEventListener('mouseup', () => { start = null; st.classList.remove('dragging'); setTimeout(() => moved = false, 0); });
+})();
+
+// =====================================================================
+//  Personal Archive
+// =====================================================================
+const KEY = 'unchosen-lives-v6';
+function autosave() { try { localStorage.setItem(KEY, JSON.stringify({ life, idCounter, me })); } catch (e) {} }
+$('saveBtn').onclick = () => {
+  const data = JSON.stringify({ savedAt: new Date().toISOString(), me, life, idCounter }, (k, v) => k.startsWith('_') ? undefined : v, 2);
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([data], { type: 'application/json' }));
+  a.download = `the-unchosen-life-${new Date().toISOString().slice(0, 10)}.json`;
+  a.click();
+};
+$('loadBtn').onclick = () => $('loadFile').click();
+$('loadFile').onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  const d = JSON.parse(await f.text()); life = d.life; idCounter = d.idCounter; view = null; selected = null; cam = null;
+  $('card').style.display = 'none'; autosave(); build();
+};
+$('resetBtn').onclick = () => {
+  if (!confirm('Clear all imagined branches and added moments, and start again? (Save the archive first if you want to keep them.)')) return;
+  life = freshLife(); view = null; cam = null; selected = null; $('card').style.display = 'none'; autosave(); build();
+};
+
+// =====================================================================
+//  连接本地模型
+// =====================================================================
+async function connect() {
+  $('connStatus').textContent = 'connecting…';
+  try {
+    const d = await (await fetch($('base').value.replace(/\/$/, '') + '/models')).json();
+    const ids = (d.data || []).map(m => m.id);
+    if (!ids.length) throw new Error('no models');
+    $('model').innerHTML = ids.map(id => `<option>${esc(id)}</option>`).join('');
+    const q = ids.find(i => /qwen/i.test(i)); if (q) $('model').value = q;
+    $('connStatus').textContent = '● connected'; $('connStatus').title = ids.length + ' model(s) at ' + $('base').value;
+  } catch (e) { $('connStatus').textContent = '○ not connected'; $('connStatus').title = 'Is the Llama App open?'; }
+}
+$('preset').onchange = () => { $('base').value = $('preset').value; connect(); };
+$('connect').onclick = connect;
+$('introClose').onclick = () => $('intro').style.display = 'none';
+$('fixBtn').onclick = fixRepeats;
+$('addStage').innerHTML = STAGES.map(s => `<option>${s}</option>`).join('');
+$('addStage').value = 'Now';
+$('addBtn').onclick = addWhatIf;
+$('addText').onkeydown = e => { if (e.key === 'Enter') addWhatIf(); };
+$('addText').oninput = () => { if (pendingTitle !== null && !$('addText').value) { pendingTitle = null; $('addBtn').textContent = 'Add'; $('addMsg').textContent = ''; } };
+$('svg').addEventListener('click', () => { if (!moved && selected) closeCard(); });
+
+// 读取之前的存档（包括上一个版本生成的分支）
+try {
+  const s = localStorage.getItem(KEY) || localStorage.getItem('unchosen-lives-v5');
+  if (s) { const d = JSON.parse(s); life = d.life; idCounter = d.idCounter; }
+} catch (e) {}
+if (!life) life = freshLife();
+life = life.filter(m => m.stage !== 'Always');          // "Always" 已经删掉了（旧存档里也去掉）
+cleanTitles();
+
+// 清理旧存档里空泛或重复的标题：换成它自己故事里的一句话（不需要重新生成）
+function cleanTitles() {
+  const seen = [];
+  let changed = 0;
+  life.forEach(m => m.alts.forEach(a => allNodes(a).slice(1).forEach(n => {
+    if (GENERIC.test(n.title) || seen.some(t => sim(n.title, t) >= .5)) {
+      const clause = String(n.story || '').split(/[.,;!?]/).map(x => x.trim())
+        .find(x => x.split(' ').length >= 3 && !GENERIC.test(x) && !seen.some(t => sim(x, t) >= .5));
+      if (clause) { n.title = shortTitle(clause); changed++; }
+    }
+    seen.push(n.title);
+  })));
+  if (changed) autosave();
+  return changed;
+}
+build(); connect(); requestAnimationFrame(animate);
+</script>
+</body>
+</html>
