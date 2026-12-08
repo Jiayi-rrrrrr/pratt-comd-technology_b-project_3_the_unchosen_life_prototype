@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Prototype 4 · The Unchosen Life</title>
+<title>Prototype 3 · The Unchosen Life</title>
 <style>
   :root { --paper: #f6f2ea; --ink: #2a2724; --faint: #cfc7b8; --soft: #7a7266; }
   * { box-sizing: border-box; }
@@ -31,10 +31,11 @@
   .card p { margin: 0 0 10px; }
   .gl { font-size: 12.5px; color: var(--soft); margin-bottom: 8px; }
   .gl div { margin: 1px 0; }
-  .become { border-top: 1px solid var(--faint); margin-top: 10px; padding-top: 10px; font-size: 12.5px; font-style: italic; color: var(--soft); }
-  .letter { margin-top: 12px; padding: 12px 14px; background: rgba(255, 253, 248, .9); border: 1px solid var(--faint); border-radius: 4px 14px 14px 14px;
-            font-size: 13.5px; line-height: 1.65; white-space: pre-wrap; box-shadow: 0 2px 10px rgba(60, 50, 40, .06); }
-  .letter .from { display: block; text-align: right; margin-top: 8px; font-style: italic; color: var(--soft); font-size: 12px; }
+  .become { border-top: 1px solid var(--faint); margin-top: 10px; padding-top: 10px; display: grid; grid-template-columns: 160px 1fr; gap: 10px; align-items: center; }
+  .become .far { font-size: 26px; line-height: 1; }
+  .become .far small { font-size: 11px; color: var(--soft); display: block; margin-top: 3px; letter-spacing: .04em; }
+  .become ul { margin: 8px 0 0; padding-left: 15px; font-size: 12px; color: var(--ink); }
+  .become .key { font-size: 10.5px; color: var(--soft); margin-top: 6px; }
   .actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
   .card textarea { width: 100%; font: 13px Georgia, serif; border: 1px solid var(--faint); border-radius: 10px; padding: 7px; height: 70px; resize: vertical; background: transparent; color: var(--ink); margin-top: 8px; display: none; }
   .err { color: #9b3a28; font-size: 12px; white-space: pre-wrap; margin-top: 8px; }
@@ -100,6 +101,7 @@
   temp <input id="temp" type="number" value="0.95" step="0.1" min="0" max="2" style="width:44px">
   <span id="connStatus"></span>
   <button id="fixBtn" style="display:none"></button>
+  <button id="meBtn">Me now</button>
   <button id="saveBtn">Save archive</button>
   <button id="loadBtn">Open archive</button>
   <button id="resetBtn">Restart</button>
@@ -113,8 +115,7 @@
     The line in the middle: the life I actually lived, from birth until now.<br>
     The circles beside it: every “what if” I keep coming back to.<br>
     Click <i>What happens next?</i> and a local AI keeps imagining the life that never happened.<br>
-    The imagined parts keep floating, because they were never real.<br>
-    Any version of me out there can write me a letter.
+    The imagined parts keep floating, because they were never real.
     <div style="margin-top:6px"><button id="introClose">Begin</button></div>
   </div>
   <div class="legend" id="legend"></div>
@@ -127,6 +128,7 @@
   <div class="nav" id="nav"></div>
   <div class="zoom"><button id="overview">Overview</button></div>
   <div class="card" id="card"></div>
+  <div class="veil" id="veil"><div class="me" id="mePanel"></div></div>
 </div>
 
 <script>
@@ -171,8 +173,8 @@ const STAGES = ['Childhood', 'Elementary school', 'Middle school', 'High school'
 
 // =====================================================================
 //  六个维度 = Carol Ryff 的心理幸福感六维度模型（Six-factor model of psychological well-being）
-//  不再让人打分：现在的我是一个隐形的起点（每项都是 5）。每个想象出来的时刻会让这六项变化（-2 到 +2）
-//  一路累加 = 那个版本的我变成了什么样；它会被告诉 AI，推动接下来的故事（观众只看到文字，不看到数字）
+//  开始时"我"先给现在的自己打分（0–10）；每个想象出来的时刻会让这六项变化（-2 到 +2）
+//  一路累加 = 那个版本的我变成了什么样；它会被告诉 AI，推动接下来的故事
 // =====================================================================
 const ATTRS = [
   { key: 'autonomy',   name: 'Autonomy',        color: '#4b88c7', ask: 'I decide things for myself, without worrying too much about what others think.',
@@ -189,7 +191,6 @@ const ATTRS = [
     more: 'more at peace with who I am', less: 'harder on myself' }
 ];
 const UNKNOWN = '#b9b1a2';
-const ME0 = Object.fromEntries(ATTRS.map(a => [a.key, 5]));   // 现在的我：隐形的起点
 
 // ---- System message（作业要提交的 prompt） ----
 const SYSTEM_PROMPT = `You help a person imagine the lives they did not live.
@@ -224,7 +225,7 @@ const pick = a => a[Math.floor(Math.random() * a.length)];
 // =====================================================================
 //  数据
 // =====================================================================
-let life = null, idCounter = 0, selected = null, me = ME0;
+let life = null, idCounter = 0, selected = null, me = null;
 const $ = id => document.getElementById(id);
 const NS = 'http://www.w3.org/2000/svg';
 
@@ -388,47 +389,7 @@ async function reimagine(n) {
   const path = findPath(n), parent = path[path.length - 2];
   const dir = DIRS.find(d => d.kind === n.kind) || DIRS[0];
   const o = await imagineAfter(parent, dir, [], n);
-  Object.assign(n, { title: o.title, story: o.story, gain: o.gain || '', loss: o.loss || '', age: o.age || n.age, seed: o.seed, effects: o.effects || n.effects, letter: '', born: Date.now() });
-}
-
-// =====================================================================
-//  一封信：这个时刻的"另一个我"写给真实的我
-//  任何想象出来的节点都可以写，不需要走到尽头
-// =====================================================================
-const LETTER_PROMPT = `You are a version of a person who lived a different life. You are writing a short letter to the real person, the one who chose the other way.
-Write in first person ("I"), and call the real person "you".
-Write calm and quiet, never dramatic. Use short, simple sentences.
-Talk about one or two small, concrete things from your life: a place, a person, a habit, an object.
-Be honest about what you have and what you miss. Do not say which life is better. Do not give advice. Do not ask the real person to change anything.
-Write 4 to 6 sentences. Do not write a greeting like "Dear" and do not sign your name.`;
-const LETTER_SCHEMA = { type: 'object', required: ['letter'], properties: { letter: { type: 'string', maxLength: 800 } } };
-
-async function writeLetter(n) {
-  const path = findPath(n), moment = path[0], first = path[1];
-  const steps = path.slice(2);                    // 这条人生里发生过的事，按时间顺序
-  const become = changes(n);
-  const user =
-`The moment my life split: during ${moment.stage.toLowerCase()}. In the real life, it went one way. In my life, it went another way: ${first.other || first.title}
-${moment.note ? 'What happened in the real life: ' + moment.note + '\n' : ''}
-What has happened in my life since then:
-${steps.map(s => `- ${s.age || 'later'}: ${s.title}. ${s.story || ''}`).join('\n')}
-
-Who I have become, compared with the real person: ${become.length ? become.join('; ') + '.' : 'I am still quite like them.'}
-
-Now write the letter, from me (in this moment: ${n.title}) to the real person.`;
-  const o = await callModel(LETTER_PROMPT, user, LETTER_SCHEMA, +$('temp').value, 420);
-  let t = String(o.letter || '').trim().replace(/^dear[^\n,]*,?\s*/i, '');
-  const i = Math.max(t.lastIndexOf('.'), t.lastIndexOf('!'), t.lastIndexOf('?'));   // 截掉被切断的半句话
-  if (i > 40 && i < t.length - 1) t = t.slice(0, i + 1);
-  return t;
-}
-
-// 把变化写成一句话，而不是分数
-function becomeSentence(n) {
-  const ch = changes(n).slice(0, 3);
-  if (!ch.length) return 'So far, I am still much like the real me.';
-  const list = ch.length === 1 ? ch[0] : ch.slice(0, -1).join(', ') + ' and ' + ch[ch.length - 1];
-  return 'In this life, I have become ' + list + '.';
+  Object.assign(n, { title: o.title, story: o.story, gain: o.gain || '', loss: o.loss || '', age: o.age || n.age, seed: o.seed, effects: o.effects || n.effects, born: Date.now() });
 }
 
 // ---- 找出内容重复的时刻：故事和上一层或同级的故事太像 ----
@@ -590,11 +551,15 @@ function build() {
   nowU = layout();
   const gGuide = el('g', {}, svg), gBloom = el('g', {}, svg), gThreads = el('g', {}, svg), gLinks = el('g', {}, svg), gSpine = el('g', {}, svg), gNodes = el('g', {}, svg);
 
-  // 淡淡的等距线：越往外，离现在的我越远（不标数字）
+  // 等距线：离现在的我 25% / 50% / 75% / 100%
   [.25, .5, .75, 1].forEach(p => [-1, 1].forEach(side => {
     let gd = '';
     for (let u = 0; u <= nowU; u += 16) gd += `${u ? ' L' : 'M'}${(spineX(u) + side * offsetFor(p)).toFixed(1)},${-u}`;
-    el('path', { d: gd, fill: 'none', stroke: 'var(--faint)', 'stroke-width': .7, 'stroke-dasharray': '1 6', opacity: .8 - p * .45 }, gGuide);
+    el('path', { d: gd, fill: 'none', stroke: 'var(--faint)', 'stroke-width': .7, 'stroke-dasharray': '1 6', opacity: 1 - p * .35 }, gGuide);
+    for (let u = 260; u < nowU; u += 760) {
+      el('text', { class: 'distLabel', x: spineX(u) + side * offsetFor(p), y: -u, 'text-anchor': 'middle', opacity: .8 },
+        gGuide).textContent = Math.round(p * 100) + '%';
+    }
   }));
 
   // 主线：真实的人生（不漂浮，是唯一确定的东西）
@@ -702,16 +667,40 @@ function animate(t) {
 // =====================================================================
 const esc = s => String(s || '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
+// 六边形雷达图：虚线 = 现在的我；色块 = 那个版本的我
+function radar(n) {
+  const S = 160, c = S / 2, R = 46, p = profile(n);
+  const pt = (i, v) => { const a = -Math.PI / 2 + i * Math.PI / 3; return [c + Math.cos(a) * R * v / 10, c + Math.sin(a) * R * v / 10]; };
+  const poly = vals => ATTRS.map((a, i) => pt(i, vals[a.key]).map(x => x.toFixed(1)).join(',')).join(' ');
+  const dom = dominant(n), col = dom ? dom.color : '#999';
+  let s = `<svg width="${S}" height="${S}" viewBox="0 0 ${S} ${S}">`;
+  s += `<polygon points="${poly(Object.fromEntries(ATTRS.map(a => [a.key, 10])))}" fill="none" stroke="#ddd5c6" stroke-width=".7"/>`;
+  ATTRS.forEach((a, i) => { const [x, y] = pt(i, 10); s += `<line x1="${c}" y1="${c}" x2="${x}" y2="${y}" stroke="#e4ddd0" stroke-width=".6"/>`; });
+  s += `<polygon points="${poly(p)}" fill="${col}" fill-opacity=".28" stroke="${col}" stroke-width="1.2"/>`;
+  s += `<polygon points="${poly(me)}" fill="none" stroke="#2a2724" stroke-width="1" stroke-dasharray="3 3"/>`;
+  ATTRS.forEach((a, i) => {
+    const [x, y] = pt(i, 12.6);
+    s += `<circle cx="${pt(i, p[a.key])[0]}" cy="${pt(i, p[a.key])[1]}" r="2.2" fill="${a.color}"/>`;
+    s += `<text x="${x}" y="${y + 3}" font-size="8.5" text-anchor="middle" fill="#7a7266" font-family="Georgia">${a.name === 'Self-acceptance' ? 'Acceptance' : a.name}</text>`;
+  });
+  return s + '</svg>';
+}
+
 function openCard(n) {
   const path = findPath(n), moment = path[0], isFirst = path.length === 2;
   const card = $('card');
+  const meaningful = t => t && t.trim().length > 3 && !/^(no|none|nothing|n\/a)\.?$/i.test(t.trim());
   let become = '';
   if (isFirst) {
     become = `<div class="hint" style="margin-top:6px">Here the other life begins. So far, this is still me.</div>`;
-  } else {
-    become = `<div class="become">${esc(becomeSentence(n))}</div>`;
+  } else if (me) {
+    const far = Math.round(distance(n) * 100), ch = changes(n);
+    become = `<div class="become">${radar(n)}<div>
+        <div class="far">${far}%<small>away from who I am now</small></div>
+        ${ch.length ? `<ul>${ch.slice(0, 4).map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : '<div class="hint" style="margin-top:8px">still much like me</div>'}
+        <div class="key">- - - me now &nbsp; ▰ this version of me</div>
+      </div></div>`;
   }
-  const letter = n.letter ? `<div class="letter">${esc(n.letter)}<span class="from">— me, ${esc(n.age || 'in that life')}</span></div>` : '';
   card.innerHTML = `
     <button class="x" id="cardX">×</button>
     <div class="eyebrow">${isFirst ? esc(moment.stage) + (moment.added ? ' · added by me' : '') : (esc(n.age) || 'a moment') + (n.kind ? ' · ' + esc(n.kind) : '')}</div>
@@ -719,7 +708,6 @@ function openCard(n) {
     ${repeatIds.has(n.id) ? `<div class="err" style="margin:0 0 8px">This moment repeats an earlier one. Press <i>Imagine again</i>.</div>` : ''}
     ${n.story ? `<p>${esc(n.story)}</p>` : ''}
     ${become}
-    ${letter}
     <div class="actions" id="actions"></div>
     <textarea id="refl" placeholder="What do I feel, reading this?">${esc(n.reflection)}</textarea>
     <div class="err" id="cardErr"></div>
@@ -734,12 +722,6 @@ function openCard(n) {
       catch (e) { $('cardErr').textContent = modelError(e); again.disabled = false; again.textContent = 'Imagine again'; }
     });
     act.appendChild(again);
-    const lb = mk(n.letter ? 'Another letter' : 'A letter from this me', async () => {
-      lb.disabled = true; lb.textContent = 'writing…'; $('cardErr').textContent = '';
-      try { n.letter = await writeLetter(n); autosave(); openCard(n); }
-      catch (e) { $('cardErr').textContent = modelError(e); lb.disabled = false; lb.textContent = n.letter ? 'Another letter' : 'A letter from this me'; }
-    });
-    act.appendChild(lb);
   }
   act.appendChild(mk('Reflect', () => { const t = $('refl'); t.style.display = t.style.display === 'block' ? 'none' : 'block'; }));
   if (n.reflection) $('refl').style.display = 'block';
@@ -768,7 +750,29 @@ function placeCard(t) {
 function drawLegend() {
   $('legend').innerHTML = `<div class="row">${ATTRS.map(a => `<span><span class="dot" style="background:${a.color}"></span>${a.name}</span>`).join('')}
     <span><span class="dot" style="background:${UNKNOWN}"></span>not yet imagined</span></div>
-    color = the part of me that changed most in that life.<br>The further a version of me drifts from who I am now, the paler it gets and the more it floats.`;
+    color = the part of me that changes most (Ryff's six dimensions of well-being).<br>The further a version of me drifts from who I am now, the paler it gets and the more it floats.`;
+}
+
+// =====================================================================
+//  "现在的我"：开始前先给自己打分
+// =====================================================================
+function showMe() {
+  const v = me || Object.fromEntries(ATTRS.map(a => [a.key, 5]));
+  $('mePanel').innerHTML = `
+    <div class="eyebrow">Before imagining other lives</div>
+    <h2>Who am I now?</h2>
+    <p>Describe the real me today, from 0 (not at all) to 10 (completely). Every unlived life will be measured against this.
+       The six parts come from Carol Ryff's model of psychological well-being.</p>
+    ${ATTRS.map(a => `<div class="row"><div>${a.name}<small>${a.ask}</small></div>
+      <input type="range" min="0" max="10" value="${v[a.key]}" data-k="${a.key}"><span class="val" id="mv_${a.key}">${v[a.key]}</span></div>`).join('')}
+    <div style="text-align:right;margin-top:14px">${me ? '<button id="meCancel">Cancel</button> ' : ''}<button id="meSave">This is me now</button></div>`;
+  $('mePanel').querySelectorAll('input[type=range]').forEach(r => r.oninput = () => $('mv_' + r.dataset.k).textContent = r.value);
+  $('meSave').onclick = () => {
+    me = {}; $('mePanel').querySelectorAll('input[type=range]').forEach(r => me[r.dataset.k] = +r.value);
+    $('veil').style.display = 'none'; autosave(); build(); if (selected) openCard(selected);
+  };
+  if ($('meCancel')) $('meCancel').onclick = () => $('veil').style.display = 'none';
+  $('veil').style.display = 'flex';
 }
 
 // =====================================================================
@@ -875,8 +879,8 @@ $('saveBtn').onclick = () => {
 $('loadBtn').onclick = () => $('loadFile').click();
 $('loadFile').onchange = async e => {
   const f = e.target.files[0]; if (!f) return;
-  const d = JSON.parse(await f.text()); life = d.life; idCounter = d.idCounter; view = null; selected = null; cam = null;
-  $('card').style.display = 'none'; autosave(); build();
+  const d = JSON.parse(await f.text()); life = d.life; idCounter = d.idCounter; me = d.me || me; view = null; selected = null; cam = null;
+  $('card').style.display = 'none'; autosave(); build(); if (!me) showMe();
 };
 $('resetBtn').onclick = () => {
   if (!confirm('Clear all imagined branches and added moments, and start again? (Save the archive first if you want to keep them.)')) return;
@@ -900,6 +904,7 @@ async function connect() {
 $('preset').onchange = () => { $('base').value = $('preset').value; connect(); };
 $('connect').onclick = connect;
 $('introClose').onclick = () => $('intro').style.display = 'none';
+$('meBtn').onclick = showMe;
 $('fixBtn').onclick = fixRepeats;
 $('addStage').innerHTML = STAGES.map(s => `<option>${s}</option>`).join('');
 $('addStage').value = 'Now';
@@ -911,7 +916,7 @@ $('svg').addEventListener('click', () => { if (!moved && selected) closeCard(); 
 // 读取之前的存档（包括上一个版本生成的分支）
 try {
   const s = localStorage.getItem(KEY) || localStorage.getItem('unchosen-lives-v5');
-  if (s) { const d = JSON.parse(s); life = d.life; idCounter = d.idCounter; }
+  if (s) { const d = JSON.parse(s); life = d.life; idCounter = d.idCounter; me = d.me || null; }
 } catch (e) {}
 if (!life) life = freshLife();
 life = life.filter(m => m.stage !== 'Always');          // "Always" 已经删掉了（旧存档里也去掉）
@@ -933,6 +938,7 @@ function cleanTitles() {
   return changed;
 }
 build(); connect(); requestAnimationFrame(animate);
+if (!me) showMe();
 </script>
 </body>
 </html>
